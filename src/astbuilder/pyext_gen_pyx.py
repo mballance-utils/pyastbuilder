@@ -30,9 +30,12 @@ class PyExtGenPyx(Visitor):
                  decl_pxd,
                  pxd,
                  pyx,
-                 pyi):
+                 pyi,
+                 libname=None):
         self.outdir = outdir
         self.name = name
+        # The shared library that exports <name>_getFactory: lib<libname>.so
+        self.libname = name if libname is None else libname
         self.namespace = namespace
         self.target_pkg = target_pkg
         self.decl_pxd = decl_pxd
@@ -78,15 +81,15 @@ class PyExtGenPyx(Visitor):
         self.pyx.println()
         self.pyx.println("if sys.platform == 'darwin':")
         self.pyx.inc_indent()
-        self.pyx.println("_libname = \"lib%s.dylib\"" % self.name)
+        self.pyx.println("_libname = \"lib%s.dylib\"" % self.libname)
         self.pyx.dec_indent()
         self.pyx.println("elif sys.platform == 'win32':")
         self.pyx.inc_indent()
-        self.pyx.println("_libname = \"%s.dll\"" % self.name)
+        self.pyx.println("_libname = \"%s.dll\"" % self.libname)
         self.pyx.dec_indent()
         self.pyx.println("else:")
         self.pyx.inc_indent()
-        self.pyx.println("_libname = \"lib%s.so\"" % self.name)
+        self.pyx.println("_libname = \"lib%s.so\"" % self.libname)
         self.pyx.dec_indent()
 
         self.pyx.println()
@@ -362,7 +365,7 @@ class PyExtGenPyx(Visitor):
         self.pyx.inc_indent()
         self.pyx.println("raise Exception(\"Extension library core \\\"%s\\\" doesn't exist\" % core_lib)")
         self.pyx.dec_indent()
-        self.pyx.println("if _libname == \"lib%s.dylib\":" % self.name)
+        self.pyx.println("if _libname == \"lib%s.dylib\":" % self.libname)
         self.pyx.inc_indent()
         self.pyx.println("import glob as _glob")
         self.pyx.println("for _al in _glob.glob(os.path.join(os.path.dirname(core_lib), 'libantlr4-runtime*.dylib')):")
@@ -446,6 +449,12 @@ class PyExtGenPyx(Visitor):
         if c.super is None:
             self.pxd.println("cdef %s_decl.I%s    *_hndl" % (self.name, c.name))
             self.pxd.println("cdef bool           _owned")
+            # A wrapper that does not own its native object keeps the one
+            # that does alive: the owning wrapper, or whatever the embedder
+            # set on the root it handed out (a compilation, say). Every
+            # wrapper reached from this one, by an accessor or a visitor,
+            # gets the same _owner (_keeper()).
+            self.pxd.println("cdef object         _owner")
             
         self.pyx.println()
         self.pxd.println()
@@ -462,8 +471,21 @@ class PyExtGenPyx(Visitor):
             self.pyx.dec_indent()
             self.pyx.println()
             
+            self.pyx.println("cdef object _keeper(self):")
+            self.pyx.inc_indent()
+            self.pyx.println("\"\"\"What a wrapper reached from this one keeps alive\"\"\"")
+            self.pyx.println("if self._owner is not None:")
+            self.pyx.inc_indent()
+            self.pyx.println("return self._owner")
+            self.pyx.dec_indent()
+            self.pyx.println("return self if self._owned else None")
+            self.pyx.dec_indent()
+            self.pyx.println()
+            self.pxd.println("cdef object _keeper(self)")
+
             self.pyx.println("cpdef void accept(self, VisitorBase v):")
             self.pyx.inc_indent()
+            self.pyx.println("v._owner = self._keeper()")
             self.pyx.println("self._hndl.accept(v._hndl)")
             self.pyx.dec_indent()
             self.pyx.println()

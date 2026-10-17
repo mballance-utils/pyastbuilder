@@ -115,6 +115,7 @@ class PyExtMapAccessorGen(Visitor):
         self.pyx.println("cdef %s_decl.I%s *__ep;" % (self.name, tname))
         self.pyx.println("ret = []")
         self.pyx.println("of = ObjFactory()")
+        self.pyx.println("of._owner = self._keeper()")
 
         self.pyx.println("for __i in range(__lp.size()):")
         self.pyx.inc_indent()

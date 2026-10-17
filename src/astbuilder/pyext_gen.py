@@ -25,9 +25,11 @@ class PyExtGen(Visitor):
                  name,
                  target_pkg,
                  license,
-                 namespace):
+                 namespace,
+                 libname=None):
         self.outdir = outdir
         self.name = name
+        self.libname = libname
         self.target_pkg = target_pkg
         self.license = license
         self.namespace = namespace
@@ -48,7 +50,8 @@ class PyExtGen(Visitor):
             decl_pxd,
             pxd,
             pyx,
-            pyi).gen(ast)
+            pyi,
+            self.libname).gen(ast)
 
         pyx.println()
 

@@ -233,6 +233,7 @@ class PyExtListAccessorGen(Visitor):
         # factory per element mirrors get<Name>(i), so no state carries across
         # iterations.
         self.pyx.println("of = ObjFactory()")
+        self.pyx.println("of._owner = self._keeper()")
         self.pyx.println("__ep.accept(of._hndl)")
         self.pyx.println("ret.append(of._obj)")
         self.pyx.dec_indent()
@@ -260,6 +261,7 @@ class PyExtListAccessorGen(Visitor):
         else:
             raise Exception("Accessor generation not supported for " + str(self.pt))
         self.pyx.println("of = ObjFactory()")
+        self.pyx.println("of._owner = self._keeper()")
         self.pyx.println("__ep.accept(of._hndl)")
 
         self.pyx.println("return of._obj")

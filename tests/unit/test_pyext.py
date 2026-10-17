@@ -211,3 +211,70 @@ class TestPyExt(BaseTest):
         c2_i.addChild(factory.mkC1(2, True, testast.E1.V2))
         self.assertEqual(c2_i.numChildren(), 1)
         self.assertEqual(c2_i.getChild(0).getF3(), testast.E1.V2)
+
+    def test_child_keeps_root(self):
+        """A wrapper reached from another keeps the owning one alive: the
+        native tree is freed with the owning wrapper, so a child must not
+        outlive it."""
+        import gc
+        testast = self._build_ast(self.C1_C2_DOC)
+        factory = testast.Factory.inst()
+        c2_i = factory.mkC2(1, False, "abc", 4)
+        c2_i.addChild(factory.mkC1(7, True))
+        c2_i.addChild(factory.mkC1(8, False))
+        by_index = c2_i.getChild(0)
+        by_list = c2_i.getChildren()[1]
+
+        class Collect(testast.VisitorBase):
+            def __init__(self):
+                super().__init__()
+                self.nodes = []
+
+            def visitC1(self, i):
+                self.nodes.append(i)
+
+        v = Collect()
+        c2_i.accept(v)
+        del c2_i
+        gc.collect()
+        self.assertEqual(by_index.getF1(), 7)
+        self.assertEqual(by_list.getF1(), 8)
+        self.assertEqual(sorted(n.getF1() for n in v.nodes), [1, 7, 8])
+
+    def test_parent_not_visited(self):
+        """A `rel: parent` link is not visited, by the C++ VisitorBase the
+        Python one descends through: the walk would loop."""
+        ast = self.loadAst("""
+        classes:
+        - C1:
+            - data:
+                - f1 : int32_t
+                - parent:
+                    type: P<C2>
+                    rel: parent
+                - peer:
+                    type: P<C1>
+                    rel: ref
+        - C2:
+            - super: C1
+            - data:
+                - children: list<UP<C1>>
+        """)
+        out = os.path.join(self.testdir, "ast")
+        GenCPP(out, "ast", None, None).generate(ast)
+        with open(os.path.join(out, "include", "impl", "VisitorBase.h")) as fp:
+            text = fp.read()
+        self.assertNotIn("getParent()", text)
+        self.assertIn("getPeer()", text)
+        self.assertIn("getChildren()", text)
+
+    def test_libname(self):
+        """-libname names the library the module loads (default: -name)."""
+        ast = self.loadAst(self.C1_C2_DOC)
+        for libname, want in ((None, "libast.so"), ("core", "libcore.so")):
+            out = os.path.join(self.testdir, "ext-%s" % libname)
+            PyExtGen(out, "ast", "pkg.ast", None, None, libname).generate(ast)
+            with open(os.path.join(out, "ast.pyx")) as fp:
+                pyx = fp.read()
+            self.assertIn('_libname = "%s"' % want, pyx)
+            self.assertIn("so.ast_getFactory", pyx)

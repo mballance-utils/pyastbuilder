@@ -86,6 +86,7 @@ class PyExtAccessorGen(Visitor):
         self.pyx.println("else:")
         self.pyx.inc_indent()
         self.pyx.println("of = ObjFactory()")
+        self.pyx.println("of._owner = self._keeper()")
         self.pyx.println("self.as%s().get%s().accept(of._hndl)" % (self.clsname, name))
         self.pyx.println("return <%s>(of._obj)" % tname)
         self.pyx.dec_indent()

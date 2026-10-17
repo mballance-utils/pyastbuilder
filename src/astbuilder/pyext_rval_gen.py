@@ -38,6 +38,7 @@ class PyExtRvalGen(Visitor):
         t.accept(self)
         if self.wrap_t is not None:
             self.fp.println("_obj_f = ObjFactory()")
+            self.fp.println("_obj_f._owner = self._keeper()")
             self.fp.println("%s.accept(_obj_f._hndl)" % self.out)
             self.fp.println("return _obj_f._obj")
         else:

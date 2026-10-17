@@ -198,7 +198,9 @@ class PyExtGenFactory(Visitor):
             self.pyx.println("cdef public api %s_call_visit%s(object self, %s_decl.I%s *i) with gil:" % 
                              (self.name, c.name, self.name, c.name))
             self.pyx.inc_indent()
-            self.pyx.println("self.visit%s(%s.mk(i, False))" % (c.name, c.name))
+            self.pyx.println("cdef %s n = %s.mk(i, False)" % (c.name, c.name))
+            self.pyx.println("n._owner = (<VisitorBase>self)._owner")
+            self.pyx.println("self.visit%s(n)" % c.name)
             self.pyx.dec_indent()
             
         self.decl_pxd.dec_indent()

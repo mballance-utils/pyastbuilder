@@ -50,5 +50,6 @@ def gen(args):
         args.name,
         args.package,
         args.license,
-        args.namespace).generate(ast)
+        args.namespace,
+        getattr(args, "libname", None)).generate(ast)
         

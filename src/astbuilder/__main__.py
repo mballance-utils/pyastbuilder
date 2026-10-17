@@ -43,6 +43,9 @@ def getparser():
     gen_py_ext.add_argument("-namespace")
     gen_py_ext.add_argument("-name")
     gen_py_ext.add_argument("-package")
+    gen_py_ext.add_argument("-libname",
+        help="The shared library that exports <name>_getFactory, without "
+             "prefix or suffix (default: -name)")
 
     gen_ts_cmd = subparsers.add_parser("gen-ts",
         help="Generates TypeScript data structures")

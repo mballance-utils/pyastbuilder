@@ -166,3 +166,27 @@ def test_to_json():
     assert expr_bin["paths"] == {"Root": ["Root.decls", "Decl.init"]}
     assert {f["name"]: f["kind"] for f in expr_bin["fields"]} == {
         "op": "value", "lhs": "owns", "rhs": "owns"}
+
+
+def test_parent_not_visited_by_default():
+    """A `rel: parent` field is not visited unless it says `visit: true`."""
+    ast = Ast()
+    Parser(ast).parse(io.StringIO("""
+classes:
+  - A:
+      data:
+        - up:
+            type: P<A>
+            rel: parent
+        - back:
+            type: P<A>
+            rel: parent
+            visit: true
+        - other:
+            type: P<A>
+            rel: ref
+        - plain: P<A>
+"""))
+    Linker().link(ast)
+    visit = {d.name: d.visit for d in ast.classes[0].data}
+    assert visit == {"up": False, "back": True, "other": True, "plain": True}

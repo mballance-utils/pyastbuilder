@@ -167,7 +167,7 @@ class Parser(object):
             t = None
             is_ctor = True
             init = None
-            visit = True
+            visit = None
             doc = None
             docline = -1
             rel = None
@@ -224,7 +224,9 @@ class Parser(object):
             is_ctor &= not isinstance(t, TypeList)
             d = AstData(str(name), t, is_ctor)
             d.init = init
-            d.visit = visit
+            # A parent link points back up the tree: following it would loop,
+            # so it is not visited unless the field says so.
+            d.visit = (rel != "parent") if visit is None else visit
             d.doc = doc
             d.docline = docline
             d.rel = rel

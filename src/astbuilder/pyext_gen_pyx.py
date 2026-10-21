@@ -75,7 +75,7 @@ class PyExtGenPyx(Visitor):
             self.pyx.println("cimport %s_decl" % self.name)
         
         self.pyx.println("from enum import IntEnum")
-        self.pyi.println("from enum import IntEnum, auto")
+        self.pyi.println("from enum import IntEnum")
         self.pyi.println("from typing import Dict, Generic, Iterator, List, Tuple, TypeVar")
 
         self.pyx.println()
@@ -121,7 +121,10 @@ class PyExtGenPyx(Visitor):
                         e.name, v[0], e.name + "::" + v[0]))
                 self.pyx.println("%s = %s_decl.%s.%s_%s" % (
                     v[0], self.name, e.name, e.name, v[0]))
-                self.pyi.println("%s = auto()" % v[0])
+                # The value the C++ enum gives it (gen_cpp: a value's number
+                # is its position). `auto()` starts at 1, so every stub value
+                # was off by one from the runtime.
+                self.pyi.println("%s = %d" % (v[0], i))
             self.pyi.println()
                 
             self.decl_pxd.dec_indent()                
@@ -207,7 +210,8 @@ class PyExtGenPyx(Visitor):
                         e.name, v, e.name + "::" + v))
                 self.pyx.println("%s = %s_decl.%s.%s_%s" % (
                     v, self.name, e.name, e.name, v))
-                self.pyi.println("%s = auto()" % v)
+                # gen_cpp gives flag i the bit (1 << i); `auto()` gave 1, 2, 3.
+                self.pyi.println("%s = %d" % (v, 1 << i))
             self.pyi.println()
                 
             self.decl_pxd.dec_indent()                

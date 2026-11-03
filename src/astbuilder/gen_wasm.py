@@ -232,6 +232,22 @@ class GenWasm(object):
         out.println("IVisitor *mkAstWriter(IVisitor *indexer);")
         out.println("std::string takeAstBuffer(IVisitor *indexer, IVisitor *writer);")
         out.println()
+        out.println("/**")
+        out.println(" * The id `indexer` gave the node at `most_derived` (dynamic_cast<void *>")
+        out.println(" * of any pointer to it), or -1 if the walk did not reach it.")
+        out.println(" *")
+        out.println(" * Valid after the indexer has walked the root and before takeAstBuffer(),")
+        out.println(" * which deletes it. The ids are the ones the buffer carries, so a caller")
+        out.println(" * can ship side tables keyed by them alongside the buffer.")
+        out.println(" */")
+        out.println("int32_t astIdOfImpl(IVisitor *indexer, const void *most_derived);")
+        out.println()
+        out.println("template <class T> int32_t astIdOf(IVisitor *indexer, const T *p) {")
+        out.inc_indent()
+        out.println("return p ? astIdOfImpl(indexer, dynamic_cast<const void *>(p)) : -1;")
+        out.dec_indent()
+        out.println("}")
+        out.println()
         out.println("template <class T> std::string serializeAst(T *root) {")
         out.inc_indent()
         out.println("IVisitor *indexer = mkAstIndexer();")
@@ -572,6 +588,13 @@ public:
     return new AstIndexer();
 }
 
+int32_t astIdOfImpl(IVisitor *indexer, const void *most_derived) {
+    const AstIndexer *idx = static_cast<const AstIndexer *>(indexer);
+    std::unordered_map<void *, int32_t>::const_iterator it =
+        idx->ids.find(const_cast<void *>(most_derived));
+    return (it == idx->ids.end()) ? -1 : it->second;
+}
+
 IVisitor *mkAstWriter(IVisitor *indexer) {
     return new AstWriter(*static_cast<AstIndexer *>(indexer));
 }
@@ -829,6 +852,19 @@ function ref(nodes: any[], id: number): any {
  * partially-built tree returned quietly would be far worse than an exception.
  */
 export function deserialize(bytes: Uint8Array): AstNode | null {
+  const nodes = deserializeNodes(bytes);
+  return nodes.length === 0 ? null : nodes[0]!;
+}
+
+/**
+ * Decode a serialised AST and return every node, in id order: `nodes[k]` is the
+ * node the writer gave id k, and `nodes[0]` is the root. Empty for an empty
+ * buffer.
+ *
+ * For a caller that holds ids produced on the C++ side (astIdOf() in
+ * AstSerializer.h) and needs the nodes they name. Throws as deserialize() does.
+ */
+export function deserializeNodes(bytes: Uint8Array): AstNode[] {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const r = new Reader(view, bytes);
 
@@ -844,7 +880,7 @@ export function deserialize(bytes: Uint8Array): AstNode | null {
 
   const count = r.u32();
   if (count === 0) {
-    return null;
+    return [];
   }
 
   // Every node is constructed before any field is read, which is what lets a
@@ -877,6 +913,6 @@ export function deserialize(bytes: Uint8Array): AstNode | null {
     );
   }
 
-  return nodes[0] as AstNode;
+  return nodes as AstNode[];
 }
 ''')

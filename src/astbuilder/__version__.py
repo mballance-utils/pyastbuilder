@@ -1,6 +1,6 @@
 import os
 
-BASE = "0.0.10"
+BASE = "0.0.11"
 SUFFIX = ""
 
 __version__ = (BASE, SUFFIX)

@@ -82,6 +82,7 @@ from .ast_class import AstClass
 from .ast_enum import AstEnum
 from .ast_flags import AstFlags
 from .ast_struct import AstStruct
+from .cpp_gen_ns import CppGenNS
 from .gen_wasm import getter, is_class_ref, is_owning
 from .outstream import OutStream
 from .type_list import TypeList
@@ -298,6 +299,8 @@ class GenReflect(object):
         out.println("#pragma once")
         out.println("#include <stdint.h>")
         out.println("#include <string>")
+        for ns, r in self._ref_roots():
+            out.println('#include "%s"' % CppGenNS.incpath(ns, "I%s.h" % r.name))
         out.println()
         for n in self.namespace:
             out.println("namespace %s {" % n)
@@ -519,7 +522,7 @@ extern const uint16_t  numStructs;
         for ns, r in self._ref_roots():
             out.println("Node classify(%s::I%s *n) {" % (ns, r.name))
             out.inc_indent()
-            out.println("RefClassifier_%s v;" % ns)
+            out.println("RefClassifier_%s v;" % ns.replace("::", "_"))
             out.println("if (n) {")
             out.inc_indent()
             out.println("n->accept(&v);")
@@ -560,7 +563,8 @@ extern const uint16_t  numStructs;
         for ns in sorted(set(ns for ns, _ in self._ref_roots())):
             out.println("// Classifies a %s node: this set's kinds as Classifier does, the" % ns)
             out.println("// reference set's own (whose accept() calls these) as kind 0.")
-            out.println("class RefClassifier_%s : public Classifier, public virtual %s::IVisitor {" % (ns, ns))
+            out.println("class RefClassifier_%s : public Classifier, public virtual %s::IVisitor {" % (
+                ns.replace("::", "_"), ns))
             out.println("public:")
             out.inc_indent()
             for name in self.refids[ns][0]:

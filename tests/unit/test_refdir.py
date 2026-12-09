@@ -282,6 +282,15 @@ int main() {
         r = subprocess.run(["g++", "-std=c++17", "-fsyntax-only"] + incs + [refl],
                            capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
+        with open(os.path.join(tmp, "refl", "Reflect.h")) as f:
+            rh = f.read()
+        assert '#include "svcheck/facet/IFacet.h"' in rh
+        assert "Node classify(svcheck::facet::IFacet *n);" in rh
+        assert "svcheck::facet::IFacet *asFacet(const Node &n);" in rh
+        r = subprocess.run(["g++", "-std=c++17", "-fsyntax-only"] + incs
+                           + [os.path.join(tmp, "refl", "Reflect.h")],
+                           capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
 
 
 def test_reference_set_names_another():

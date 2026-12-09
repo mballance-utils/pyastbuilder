@@ -77,7 +77,7 @@ class Linker(Visitor):
             if target is None:
                 raise Exception("user-defined type " + t.name + " is not declared")
 
-        if target.ref_ns is not None and t is self.active_class.super:
+        if target.ref_ns is not None and t is getattr(self.active_class, "super", None):
             raise Exception(
                 "class %s: a super class from a reference set (%s) is not supported" % (
                     self.active_class.name, t.name))

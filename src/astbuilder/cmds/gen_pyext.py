@@ -9,23 +9,25 @@ from astbuilder.linker import Linker
 from astbuilder.parser import Parser
 import os
 
-from astbuilder.cmds.util import find_yaml_files, check_no_refdir
+from astbuilder.cmds.util import find_yaml_files, parse_refdirs, check_pyext_refs
 from astbuilder.pyext_gen import PyExtGen
 
 
 def gen(args):
-    check_no_refdir(args, "gen-pyext")
     # Find the AST source files
     yaml_files = []    
     for d in args.astdir:
         yaml_files.extend(find_yaml_files(d))
 
     ast = Ast()        
+    # Reference sets: named by this set's types; their fields get no accessor
+    ast.refs = parse_refdirs(getattr(args, "refdir", None))
     for file in yaml_files:
         with open(file) as f:
             ast = Parser(ast).parse(f)
         
     Linker().link(ast)
+    check_pyext_refs(ast)
         
     if not hasattr(args, "license") or args.license is None:
         args.license = None

@@ -18,6 +18,7 @@ from astbuilder.visitor import Visitor
 from astbuilder.pyext_gen_params import PyExtGenParams
 from astbuilder.pyext_gen_utils import PyExtGenUtils
 from astbuilder import naming
+from astbuilder.cmds.util import ref_ns_of
 
 
 class PyExtGenPyx(Visitor):
@@ -570,10 +571,12 @@ class PyExtGenPyx(Visitor):
 #         self.pyx.dec_indent()
 #         self.pyx.println()
 
-        for d in c.data:
+        # A field typed in a reference set (-refdir) has no accessor here
+        data = [d for d in c.data if ref_ns_of(d.t) is None]
+        for d in data:
             PyExtAccessorGen(self.name, c.name, self.decl_pxd, self.pxd, self.pyx, self.pyi).gen(d)
 
-        if len(c.data) == 0:
+        if len(data) == 0:
             self.decl_pxd.println("pass")
             
         if c.super is None:

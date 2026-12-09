@@ -171,18 +171,98 @@ def test_unqualified_name_stays_local():
             _gen_facet(tmp, facet)
 
 
-@pytest.mark.parametrize("cmd,extra", [
-    ("gen-reflect", ["-namespace", "svcheck::facet"]),
-    ("gen-pyext", []),
-])
-def test_refdir_rejected_elsewhere(cmd, extra):
+def _gen_reflect(tmp, out):
+    _run(["gen-reflect", "-astdir", os.path.join(tmp, "facet"), "-o", out,
+          "-namespace", "svcheck::facet",
+          "-refdir", "svcheck::sem=" + os.path.join(tmp, "sem")])
+    with open(os.path.join(out, "Reflect.cpp")) as f:
+        return f.read()
+
+
+def test_reflect_reference_fields():
+    # A reference field carries "NS::Name" and that set's index; its node is
+    # left for the host to classify (refNode, as the set's root interface)
+    with tempfile.TemporaryDirectory() as tmp:
+        _gen_facet(tmp, _FACET_ALL)
+        src = _gen_reflect(tmp, os.path.join(tmp, "refl"))
+        assert '{"cls", 1, FieldType::Node, FieldType::Bool, 2, false, get_Facet_cls, ' \
+            'nullptr, nullptr, "svcheck::sem::Class"},' in src
+        assert '{"full", 1, FieldType::Node, FieldType::Bool, 1, false, get_Facet_full, ' \
+            'nullptr, nullptr, "svcheck::sem::SemNode"},' in src
+        assert '"all", 1, FieldType::List, FieldType::Node, 2, false, nullptr, ' \
+            'size_Facet_all, at_Facet_all, "svcheck::sem::Class"},' in src
+        assert '{"kind", 1, FieldType::Enum, FieldType::Bool, 0, false, get_Facet_kind, ' \
+            'nullptr, nullptr, "svcheck::sem::Kind"},' in src
+        assert '{"loc", 1, FieldType::Struct, FieldType::Bool, 0, false, get_Facet_loc, ' \
+            'nullptr, nullptr, "svcheck::sem::Loc"},' in src
+        # A local field has no ref
+        assert '{"kids", 1, FieldType::List, FieldType::Node, 1, true, nullptr, ' \
+            'size_Facet_kids, at_Facet_kids},' in src
+        assert "Value::ofNode(refNode(static_cast<svcheck::sem::ISemNode *>(n->getCls())));" in src
+        assert "refNode(static_cast<svcheck::sem::ISemNode *>(n->getAll()[i]))" in src
+        assert "Value::ofEnum(static_cast<int64_t>(n->getKind()), 0)" in src
+
+
+def test_reflect_without_refdir_has_no_ref_helper():
     with tempfile.TemporaryDirectory() as tmp:
         _write(os.path.join(tmp, "sem"), "m.yaml", _SEM)
-        _write(os.path.join(tmp, "facet"), "f.yaml", _FACET)
-        with pytest.raises(Exception, match="-refdir is not supported by %s yet" % cmd):
-            _run([cmd, "-astdir", os.path.join(tmp, "facet"),
-                  "-o", os.path.join(tmp, "out")] + extra +
-                 ["-refdir", "svcheck::sem=" + os.path.join(tmp, "sem")])
+        out = os.path.join(tmp, "refl")
+        _run(["gen-reflect", "-astdir", os.path.join(tmp, "sem"), "-o", out,
+              "-namespace", "svcheck::sem"])
+        with open(os.path.join(out, "Reflect.cpp")) as f:
+            src = f.read()
+        assert "refNode" not in src
+        assert '{"name", 2, FieldType::String, FieldType::Bool, 0, false, get_Class_name, ' \
+            'nullptr, nullptr},' in src
+
+
+_FACET_PY = """
+classes:
+- Facet:
+    data:
+    - key:
+        type: string
+    - cls:
+        type: P<sem::Class>
+        visit: false
+        is_ctor: false
+    - all:
+        type: list<P<sem::Class>>
+"""
+
+
+def test_pyext_omits_reference_fields():
+    with tempfile.TemporaryDirectory() as tmp:
+        _write(os.path.join(tmp, "sem"), "m.yaml", _SEM)
+        _write(os.path.join(tmp, "facet"), "f.yaml", _FACET_PY)
+        out = os.path.join(tmp, "out")
+        _run(["gen-pyext", "-astdir", os.path.join(tmp, "facet"), "-o", out,
+              "-namespace", "svcheck::facet", "-name", "facet",
+              "-refdir", "svcheck::sem=" + os.path.join(tmp, "sem")])
+        gen = _read_all(out)
+        text = "".join(gen.values())
+        assert "getKey" in text
+        assert "getCls" not in text and "getAll" not in text
+
+
+@pytest.mark.parametrize("facet,msg", [
+    (_FACET, "Facet.cls: a constructor parameter typed in reference set svcheck::sem"),
+    ("""
+structs:
+- S:
+    data:
+    - k:
+        type: sem::Kind
+""", "struct S.k: a member typed in reference set svcheck::sem"),
+])
+def test_pyext_reference_rejected(facet, msg):
+    with tempfile.TemporaryDirectory() as tmp:
+        _write(os.path.join(tmp, "sem"), "m.yaml", _SEM)
+        _write(os.path.join(tmp, "facet"), "f.yaml", facet)
+        with pytest.raises(Exception, match=msg):
+            _run(["gen-pyext", "-astdir", os.path.join(tmp, "facet"),
+                  "-o", os.path.join(tmp, "out"), "-name", "facet",
+                  "-refdir", "svcheck::sem=" + os.path.join(tmp, "sem")])
 
 
 @pytest.mark.skipif(shutil.which("g++") is None, reason="g++ not available")
@@ -205,9 +285,12 @@ def test_reference_compiles():
         incs = ["-I" + os.path.join(sem, "include"),
                 "-I" + os.path.join(facet, "include"),
                 "-I" + facet]
+        refl = os.path.join(tmp, "refl")
+        _gen_reflect(tmp, refl)
         for src in (main,
                     os.path.join(facet, "Facet.cpp"),
-                    os.path.join(facet, "Factory.cpp")):
+                    os.path.join(facet, "Factory.cpp"),
+                    os.path.join(refl, "Reflect.cpp")):
             r = subprocess.run(
                 ["g++", "-std=c++17", "-fsyntax-only"] + incs + [src],
                 capture_output=True, text=True)

@@ -52,6 +52,22 @@ emits IVisitor's methods in. pssparser's `NodeKind::Id` is generated from
 those methods in the same order, so the two agree; the consumer checks it.
 
 
+Reference sets (-refdir)
+------------------------
+
+A set generated with `-refdir NS=DIR` may name the classes, enums, flags and
+structs of another set (a layer generated and reflected separately; the host
+merges the layers' tables). A field whose type, or list element type, is in a
+reference set has `ref` set to `"NS::Name"`, and its `target` is the index in
+*that* set's tables (its class id, enum or struct index), not this one's: the
+host shifts it by the base of the layer it installed NS at. A node read from
+such a field cannot be classified here (that set's classifier is in its own
+Reflect.cpp), so its value has kind 0 and `ptr` the node as the reference
+set's root interface; the host classifies it with that layer's `classify()`.
+`ref` is null for every other field, and the tables of a set generated
+without -refdir are unchanged.
+
+
 What it does not cover
 ----------------------
 
@@ -107,6 +123,7 @@ class GenReflect(object):
         self.cid = {}       # class name -> id (1-based)
         self.eid = {}       # enum/flags name -> index in the enum table
         self.sid = {}       # struct name -> index in the struct table
+        self.refids = {}    # reference-set namespace -> (cid, eid, sid) of that set
 
     # -- helpers ------------------------------------------------------------
 
@@ -160,24 +177,53 @@ class GenReflect(object):
             tgt = t.t.target if isinstance(t.t, TypeUserDef) else None
             if not isinstance(tgt, AstClass):
                 raise GenReflectError("pointer to a non-class type %s" % getattr(t.t, "name", t.t))
-            return "Node", "%d" % self.cid[tgt.name], \
+            return "Node", "%d" % self._ids(tgt)[0][tgt.name], \
                 ("true" if t.pt in (PointerKind.Unique, PointerKind.Shared) else "false")
         if isinstance(t, TypeUserDef):
             tgt = t.target
+            cid, eid, sid = self._ids(tgt) if tgt is not None else (None, None, None)
             if isinstance(tgt, AstClass):
-                return "Node", "%d" % self.cid[tgt.name], "false"
+                return "Node", "%d" % cid[tgt.name], "false"
             if isinstance(tgt, AstEnum):
-                return "Enum", "%d" % self.eid[tgt.name], "false"
+                return "Enum", "%d" % eid[tgt.name], "false"
             if isinstance(tgt, AstFlags):
-                return "Flags", "%d" % self.eid[tgt.name], "false"
+                return "Flags", "%d" % eid[tgt.name], "false"
             if isinstance(tgt, AstStruct):
-                return "Struct", "%d" % self.sid[tgt.name], "false"
+                return "Struct", "%d" % sid[tgt.name], "false"
             raise GenReflectError("unresolved user type %s" % t.name)
         if isinstance(t, TypeList):
             return "List", "0", "false"
         if isinstance(t, TypeMap):
             return "Map", "0", "false"
         raise GenReflectError("unhandled type %s" % type(t).__name__)
+
+    @staticmethod
+    def _target(t):
+        """The entity a field or list element type names, or None."""
+        if isinstance(t, TypeList):
+            t = t.t
+        if isinstance(t, TypePointer):
+            t = t.t
+        return t.target if isinstance(t, TypeUserDef) else None
+
+    def _ids(self, e):
+        """(cid, eid, sid): the id tables of the set entity `e` belongs to."""
+        if e.ref_ns is None:
+            return self.cid, self.eid, self.sid
+        return self.refids[e.ref_ns]
+
+    def _ref(self, t):
+        """`"NS::Name"` when type `t` names a reference set's entity, else None."""
+        tgt = self._target(t)
+        if tgt is None or tgt.ref_ns is None:
+            return None
+        return "%s::%s" % (tgt.ref_ns, tgt.name)
+
+    @staticmethod
+    def _root(c):
+        while c.super is not None:
+            c = c.super.target
+        return c
 
     def _value(self, t, expr, in_container):
         """A C++ expression making a `Value` from `expr`, of type `t`."""
@@ -194,20 +240,34 @@ class GenReflect(object):
             return "Value::ofList(&(%s), FieldType::%s)" % (expr, _SCALAR[t.t.t][0])
         if is_class_ref(t):
             ptr = expr
+            borrowed = None
+            if isinstance(t, TypePointer) and t.pt == PointerKind.Shared:
+                # SP's getter returns the shared_ptr itself
+                ptr = "%s.get()" % expr
             if in_container and isinstance(t, TypePointer) and t.pt != PointerKind.Raw:
                 ptr = "%s.get()" % expr
                 if t.pt == PointerKind.Unique:
                     # A UP element can be non-owning: a borrowed node that
                     # another list owns, which is not a child here.
-                    return "Value::ofNode(classify(%s), !%s.owned())" % (ptr, expr)
-            return "Value::ofNode(classify(%s))" % ptr
+                    borrowed = "!%s.owned()" % expr
+            tgt = self._target(t)
+            if tgt.ref_ns is not None:
+                # Another layer's node: the host classifies it
+                node = "refNode(static_cast<%s::I%s *>(%s))" % (
+                    tgt.ref_ns, self._root(tgt).name, ptr)
+            else:
+                node = "classify(%s)" % ptr
+            if borrowed is not None:
+                return "Value::ofNode(%s, %s)" % (node, borrowed)
+            return "Value::ofNode(%s)" % node
         tgt = t.target
+        _, eid, sid = self._ids(tgt)
         if isinstance(tgt, AstEnum):
-            return "Value::ofEnum(static_cast<int64_t>(%s), %d)" % (expr, self.eid[tgt.name])
+            return "Value::ofEnum(static_cast<int64_t>(%s), %d)" % (expr, eid[tgt.name])
         if isinstance(tgt, AstFlags):
-            return "Value::ofFlags(static_cast<int64_t>(%s), %d)" % (expr, self.eid[tgt.name])
+            return "Value::ofFlags(static_cast<int64_t>(%s), %d)" % (expr, eid[tgt.name])
         if isinstance(tgt, AstStruct):
-            return "Value::ofStruct(&(%s), %d)" % (expr, self.sid[tgt.name])
+            return "Value::ofStruct(&(%s), %d)" % (expr, sid[tgt.name])
         raise GenReflectError("no value for %s" % type(t).__name__)
 
     # -- entry point --------------------------------------------------------
@@ -219,6 +279,13 @@ class GenReflect(object):
         self.eid = {e.name: i for i, e in enumerate(enums)}
         self.sid = {s.name: i for i, s in enumerate(ast.structs)}
         self.enums = enums
+        self.refids = {}
+        for ns, ref in getattr(ast, "refs", {}).items():
+            renums = list(ref.enums) + list(ref.flags)
+            self.refids[ns] = (
+                {c.name: i + 1 for i, c in enumerate(ref.classes)},
+                {e.name: i for i, e in enumerate(renums)},
+                {s.name: i for i, s in enumerate(ref.structs)})
         self._gen_header()
         self._gen_source()
 
@@ -323,6 +390,7 @@ struct FieldInfo {
     Value       (*get)(void *obj, uint16_t kind);
     uint32_t    (*size)(void *obj, uint16_t kind);
     Value       (*at)(void *obj, uint16_t kind, uint32_t idx);
+    const char  *ref = nullptr;     // "NS::Name" when the type is a reference set's; `target` is then its index there
 };
 
 struct ClassInfo {
@@ -345,6 +413,7 @@ struct StructFieldInfo {
     FieldType   type;
     uint16_t    target;         // Enum, Flags: enum index
     Value       (*get)(const void *st);
+    const char  *ref = nullptr;     // "NS::Name" when the type is a reference set's; `target` is then its index there
 };
 
 struct StructInfo {
@@ -400,6 +469,17 @@ extern const uint16_t  numStructs;
         out.println("#endif")
         out.println()
         self._gen_classifier(out)
+        if self.refids:
+            out.println("// A reference set's node, unclassified: kind 0, ptr the node as that set's")
+            out.println("// root interface. The host classifies it with that set's classify().")
+            out.println("Node refNode(void *p) {")
+            out.inc_indent()
+            out.println("Node n;")
+            out.println("n.ptr = p;")
+            out.println("return n;")
+            out.dec_indent()
+            out.println("}")
+            out.println()
         self._gen_upcasts(out)
         self._gen_getters(out)
         self._gen_struct_getters(out)
@@ -575,8 +655,10 @@ extern const uint16_t  numStructs;
                     at = self._fn(c, d, "at")
                 elif not isinstance(d.t, TypeMap):
                     get = self._fn(c, d, "get")
-                out.println('{"%s", %d, FieldType::%s, FieldType::%s, %s, %s, %s, %s, %s},' % (
-                    d.name, self.cid[c.name], ft, et, tgt, owned, get, size, at))
+                ref = self._ref(d.t)
+                out.println('{"%s", %d, FieldType::%s, FieldType::%s, %s, %s, %s, %s, %s%s},' % (
+                    d.name, self.cid[c.name], ft, et, tgt, owned, get, size, at,
+                    ', "%s"' % ref if ref is not None else ""))
                 n += 1
         if n == 0:
             out.println('{"", 0, FieldType::Bool, FieldType::Bool, 0, false, nullptr, nullptr, nullptr},')
@@ -608,7 +690,9 @@ extern const uint16_t  numStructs;
             out.inc_indent()
             for d in s.data:
                 ft, tgt, _ = self._ftype(d.t)
-                out.println('{"%s", FieldType::%s, %s, sget_%s_%s},' % (d.name, ft, tgt, s.name, d.name))
+                ref = self._ref(d.t)
+                out.println('{"%s", FieldType::%s, %s, sget_%s_%s%s},' % (
+                    d.name, ft, tgt, s.name, d.name, ', "%s"' % ref if ref is not None else ""))
             out.dec_indent()
             out.println("};")
         out.println("const StructInfo structs[] = {")

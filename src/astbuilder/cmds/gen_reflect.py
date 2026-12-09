@@ -4,20 +4,21 @@
 import os
 
 from astbuilder.ast import Ast
-from astbuilder.cmds.util import find_yaml_files, check_no_refdir
+from astbuilder.cmds.util import find_yaml_files, parse_refdirs
 from astbuilder.gen_reflect import GenReflect
 from astbuilder.linker import Linker
 from astbuilder.parser import Parser
 
 
 def gen(args):
-    check_no_refdir(args, "gen-reflect")
     yaml_files = []
     for d in args.astdir:
         yaml_files.extend(find_yaml_files(d))
     # Read in the same order gen-cpp reads them (unsorted): the class ids must
     # follow the order gen-cpp emits IVisitor's methods in.
     ast = Ast()
+    # Reference sets: named by this set's types, reflected elsewhere
+    ast.refs = parse_refdirs(getattr(args, "refdir", None))
     for file in yaml_files:
         with open(file) as f:
             ast = Parser(ast).parse(f)

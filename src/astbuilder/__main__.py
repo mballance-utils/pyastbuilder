@@ -48,7 +48,7 @@ def getparser():
     gen_py_ext.add_argument("-name")
     gen_py_ext.add_argument("-package")
     gen_py_ext.add_argument("-refdir", action="append", metavar="NS=DIR",
-        help="Not supported by gen-pyext yet")
+        help="A separately generated set this one names (NS::Name); its fields get no accessor")
     gen_py_ext.add_argument("-libname",
         help="The shared library that exports <name>_getFactory, without "
              "prefix or suffix (default: -name)")
@@ -101,7 +101,7 @@ def getparser():
     gen_reflect_cmd.add_argument("-namespace", required=True,
         help="C++ namespace of the generated AST (the tables go in <ns>::reflect)")
     gen_reflect_cmd.add_argument("-refdir", action="append", metavar="NS=DIR",
-        help="Not supported by gen-reflect yet")
+        help="A separately generated set this one names (NS::Name); its fields carry ref")
     gen_reflect_cmd.add_argument("-license")
 
     relations_cmd = subparsers.add_parser("relations",

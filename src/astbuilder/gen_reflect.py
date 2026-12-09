@@ -398,6 +398,8 @@ struct ClassInfo {
     uint16_t    super;          // 0 for a root class
     uint16_t    firstField;     // index into fields[] of the first declared field
     uint16_t    numFields;      // declared here, not inherited
+    const char  *superRef = nullptr;    // "NS::Name" when the super class is a reference set's; `super` is then its index there
+    void        *(*upcast)(void *obj) = nullptr;    // derived from a reference set's class: this class's node as that nearest class's
 };
 
 /** Enums and flags. An enum's value is its position; a flag's is 1 << position. */
@@ -526,7 +528,34 @@ extern const uint16_t  numStructs;
         out.println("};")
         out.println()
 
+    @staticmethod
+    def _ref_base(c):
+        """The nearest reference-set class `c` derives from, or None."""
+        while c.super is not None:
+            c = c.super.target
+            if c.ref_ns is not None:
+                return c
+        return None
+
+    @staticmethod
+    def _upcast_fn(c):
+        return "upcast_%s" % c.name
+
+    def _gen_ref_upcasts(self, out):
+        for c in self.ast.classes:
+            b = self._ref_base(c)
+            if b is None:
+                continue
+            out.println("void *%s(void *p) {" % self._upcast_fn(c))
+            out.inc_indent()
+            out.println("return static_cast<%s::I%s *>(static_cast<I%s *>(p));" % (
+                b.ref_ns, b.name, c.name))
+            out.dec_indent()
+            out.println("}")
+            out.println()
+
     def _gen_upcasts(self, out):
+        self._gen_ref_upcasts(out)
         for c in self.ast.classes:
             if not c.data:
                 continue
@@ -632,8 +661,16 @@ extern const uint16_t  numStructs;
         self.first = {}
         for c in self.ast.classes:
             sup = c.super.target if c.super is not None else None
-            out.println('{"%s", %d, %d, %d},' % (
-                c.name, self.cid[sup.name] if sup is not None else 0, idx, len(c.data)))
+            if sup is not None and sup.ref_ns is not None:
+                out.println('{"%s", %d, %d, %d, "%s::%s", %s},' % (
+                    c.name, self._ids(sup)[0][sup.name], idx, len(c.data),
+                    sup.ref_ns, sup.name, self._upcast_fn(c)))
+            elif self._ref_base(c) is not None:
+                out.println('{"%s", %d, %d, %d, nullptr, %s},' % (
+                    c.name, self.cid[sup.name], idx, len(c.data), self._upcast_fn(c)))
+            else:
+                out.println('{"%s", %d, %d, %d},' % (
+                    c.name, self.cid[sup.name] if sup is not None else 0, idx, len(c.data)))
             self.first[c.name] = idx
             idx += len(c.data)
         out.dec_indent()

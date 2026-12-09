@@ -289,7 +289,16 @@ class GenCPP(Visitor):
         # else:
         #     out_h.println("#include \"I%s.h\"" % c.name)
             
-        if c.super is not None:
+        if c.super is not None and c.super.target.ref_ns is not None:
+            # A reference set's class: its implementation header is found
+            # through the reference set's output directory (-I)
+            sup = c.super.target
+            out_h.println("#include \"%s.h\"" % sup.name)
+            out_inc_h.println("#include \"%s\"" % GenCPP.ref_incpath(sup))
+            out_inc_h.println("#include \"%s\"" % CppGenNS.incpath(sup.ref_ns, "IVisitor.h"))
+            out_h.println()
+            out_inc_h.println()
+        elif c.super is not None:
             out_h.println("#include \"" + c.super.name + ".h\"")
             out_inc_h.println("#include \"%s\"" % CppGenNS.incpath(self.namespace, "I%s.h"%c.super.name))
             out_h.println()
@@ -342,8 +351,9 @@ class GenCPP(Visitor):
 
         out_cls.write("class %s : public virtual I%s" % (c.name, c.name))
         if c.super is not None:
-            out_cls.write(", public %s" % c.super.name)
-            out_icls.write(" : public virtual I%s" % c.super.name)
+            sup = c.super.target
+            out_cls.write(", public %s" % GenCPP.qname(sup))
+            out_icls.write(" : public virtual %s" % GenCPP.qname(sup, "I"))
         out_cls.write(" {\n")
         out_icls.write(" {\n")
         out_cls.write("public:\n")
@@ -466,8 +476,26 @@ class GenCPP(Visitor):
         # Wrap up class-content generation
         if c.super is None:
             out_icls.println("virtual void accept(IVisitor *v) = 0;")
-        out_cls.println("virtual void accept(IVisitor *v) override { v->visit" + c.name + "(this);}")
-        
+        root = GenCPP.root(c)
+        if root.ref_ns is None:
+            out_cls.println("virtual void accept(IVisitor *v) override { v->visit" + c.name + "(this);}")
+        else:
+            # Derived from a reference set's class: accept() takes that set's
+            # visitor. A visitor that is also this set's sees the class
+            # itself; any other sees the nearest reference-set class.
+            sup = c.super.target
+            while sup.ref_ns is None:
+                sup = sup.super.target
+            out_cls.println("virtual void accept(%s::IVisitor *v) override {" % root.ref_ns)
+            out_cls.inc_indent()
+            out_cls.println("if (IVisitor *lv = dynamic_cast<IVisitor *>(v)) {")
+            out_cls.println("    lv->visit%s(this);" % c.name)
+            out_cls.println("} else {")
+            out_cls.println("    v->visit%s(this);" % sup.name)
+            out_cls.println("}")
+            out_cls.dec_indent()
+            out_cls.println("}")
+
         out_cls.dec_indent()
         out_cls.println();
         out_cls.println("private:\n")
@@ -489,6 +517,19 @@ class GenCPP(Visitor):
                 
         pass
         
+    @staticmethod
+    def qname(c, prefix=""):
+        """C++ name of class `c` (with `prefix`): qualified when a reference set's"""
+        if c.ref_ns is not None:
+            return "%s::%s%s" % (c.ref_ns, prefix, c.name)
+        return prefix + c.name
+
+    @staticmethod
+    def root(c):
+        while c.super is not None:
+            c = c.super.target
+        return c
+
     @staticmethod
     def ref_incpath(target):
         """
@@ -795,7 +836,7 @@ class GenCPP(Visitor):
         out_cpp.inc_indent()
         
         if len(super_params) > 0:
-            out_cpp.write(out_cpp.ind + c.super.target.name + "(")
+            out_cpp.write(out_cpp.ind + GenCPP.qname(c.super.target) + "(")
             for i,p in enumerate(super_params):
                 out_cpp.write(p.name + (", " if i+1<len(super_params) else ""))
             out_cpp.write(")")

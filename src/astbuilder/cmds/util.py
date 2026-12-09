@@ -90,6 +90,9 @@ def check_pyext_refs(ast):
     cannot omit a constructor parameter or a struct member, so rejects those.
     """
     for c in ast.classes:
+        if c.super is not None and c.super.target.ref_ns is not None:
+            raise Exception("gen-pyext: class %s: a super class from reference set %s "
+                "is not supported" % (c.name, c.super.target.ref_ns))
         for d in c.data:
             if d.is_ctor and ref_ns_of(d.t) is not None:
                 raise Exception("gen-pyext: %s.%s: a constructor parameter typed in "

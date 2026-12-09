@@ -144,7 +144,8 @@ class GenCppVisitor(Visitor):
 
     def gen_class_visitor(self, out_cpp, c):
         
-        if c.super is not None:
+        if c.super is not None and c.super.target.ref_ns is None:
+            # A reference set's super class is not this visitor's to walk
             out_cpp.println("visit" + c.super.target.name + "(i);")
         for d in c.data:
             if not d.visit:

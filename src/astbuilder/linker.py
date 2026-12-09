@@ -5,6 +5,7 @@ Created on Sep 13, 2020
 '''
 from astbuilder.visitor import Visitor
 from astbuilder.ast_ref import AstRef
+from astbuilder.ast_class import AstClass
 from toposort import toposort, toposort_flatten
 
 #>>> list(toposort({2: {11},
@@ -38,7 +39,8 @@ class Linker(Visitor):
         sort_d = {}
         for i,c in enumerate(self.ast.classes):
             d = set()
-            if c.super is not None:
+            if c.super is not None and c.super.target.ref_ns is None:
+                # A reference set's super class is generated elsewhere
                 d.add(c.super.target.index)
             sort_d[i] = d
             
@@ -77,9 +79,10 @@ class Linker(Visitor):
             if target is None:
                 raise Exception("user-defined type " + t.name + " is not declared")
 
-        if target.ref_ns is not None and t is getattr(self.active_class, "super", None):
+        if (target.ref_ns is not None and t is getattr(self.active_class, "super", None)
+                and not isinstance(target, AstClass)):
             raise Exception(
-                "class %s: a super class from a reference set (%s) is not supported" % (
+                "class %s: super class %s is not a class" % (
                     self.active_class.name, t.name))
 
         t.target = target

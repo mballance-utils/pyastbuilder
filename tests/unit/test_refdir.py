@@ -157,11 +157,131 @@ def test_reference_errors(ty, msg):
             _gen_facet(tmp, facet)
 
 
-def test_reference_super_unsupported():
-    facet = "classes:\n- Facet:\n    super: sem::Class\n"
+_TOY_SUPER = """
+classes:
+- Tag:
+    super: facet::Facet
+    data:
+    - label:
+        type: string
+- SubTag:
+    super: Tag
+    data:
+    - n:
+        type: int32_t
+"""
+
+# facet's Facet with a constructor parameter, so the derived classes pass it on
+_FACET_CTOR = """
+classes:
+- Facet:
+    data:
+    - key:
+        type: string
+"""
+
+
+def _gen_toy(tmp, toy=_TOY_SUPER, facet=_FACET_CTOR):
+    """sem, facet (naming sem) and toy (deriving from facet); generates all three"""
+    _gen_facet(tmp, facet)
+    _run(["gen-cpp", "-astdir", os.path.join(tmp, "sem"),
+          "-o", os.path.join(tmp, "out", "sem"),
+          "-namespace", "svcheck::sem", "-name", "sem"])
+    _write(os.path.join(tmp, "toy"), "t.yaml", toy)
+    out = os.path.join(tmp, "out", "toy")
+    refs = ["-refdir", "svcheck::sem=" + os.path.join(tmp, "sem"),
+            "-refdir", "svcheck::facet=" + os.path.join(tmp, "facet")]
+    _run(["gen-cpp", "-astdir", os.path.join(tmp, "toy"), "-o", out,
+          "-namespace", "svcheck::toy", "-name", "toy"] + refs)
+    _run(["gen-reflect", "-astdir", os.path.join(tmp, "toy"),
+          "-o", os.path.join(tmp, "refl"), "-namespace", "svcheck::toy"] + refs)
+    return out
+
+
+def test_reference_super():
     with tempfile.TemporaryDirectory() as tmp:
-        with pytest.raises(Exception, match="super class from a reference set"):
-            _gen_facet(tmp, facet)
+        out = _gen_toy(tmp)
+        files = _read_all(out)
+        ih = files[os.path.join("include", "svcheck", "toy", "ITag.h")]
+        h = files["Tag.h"]
+        assert '#include "svcheck/facet/IFacet.h"' in ih
+        assert "class ITag : public virtual svcheck::facet::IFacet" in ih
+        assert "public svcheck::facet::Facet" in h
+        assert "accept(svcheck::facet::IVisitor *v) override" in h
+        assert "v->visitFacet(this)" in h
+        # SubTag's fallback is still facet's class; its constructor passes key on
+        sh = files["SubTag.h"]
+        assert "lv->visitSubTag(this)" in sh and "v->visitFacet(this)" in sh
+        vb = files[os.path.join("include", "svcheck", "toy", "impl", "VisitorBase.h")]
+        assert "visitFacet" not in vb
+        with open(os.path.join(tmp, "refl", "Reflect.cpp")) as f:
+            refl = f.read()
+        assert '"svcheck::facet::Facet", upcast_Tag}' in refl
+        assert "nullptr, upcast_SubTag}" in refl
+        assert "static_cast<svcheck::facet::IFacet *>(static_cast<ISubTag *>(p))" in refl
+
+
+def test_reference_super_not_a_class():
+    toy = "classes:\n- Tag:\n    super: sem::Loc\n"
+    with tempfile.TemporaryDirectory() as tmp:
+        with pytest.raises(Exception, match="super class sem::Loc is not a class"):
+            _gen_facet(tmp, toy)
+
+
+def test_pyext_reference_super_rejected():
+    with tempfile.TemporaryDirectory() as tmp:
+        _write(os.path.join(tmp, "sem"), "m.yaml", _SEM)
+        _write(os.path.join(tmp, "facet"), "f.yaml", "classes:\n- Facet:\n    super: sem::Class\n")
+        with pytest.raises(Exception, match="a super class from reference set svcheck::sem"):
+            _run(["gen-pyext", "-astdir", os.path.join(tmp, "facet"),
+                  "-o", os.path.join(tmp, "out"), "-name", "facet",
+                  "-refdir", "svcheck::sem=" + os.path.join(tmp, "sem")])
+
+
+@pytest.mark.skipif(shutil.which("g++") is None, reason="g++ not available")
+def test_reference_super_compiles():
+    with tempfile.TemporaryDirectory() as tmp:
+        toy = _gen_toy(tmp)
+        facet = os.path.join(tmp, "out", "facet")
+        sem = os.path.join(tmp, "out", "sem")
+        main = os.path.join(tmp, "main.cpp")
+        with open(main, "w") as f:
+            f.write("""
+#include "svcheck/toy/IFactory.h"
+#include "svcheck/toy/impl/VisitorBase.h"
+#include "svcheck/facet/impl/VisitorBase.h"
+#include "SubTag.h"
+using namespace svcheck;
+struct Both : public virtual facet::VisitorBase, public virtual toy::VisitorBase {
+    int n = 0;
+    void visitSubTag(toy::ISubTag *) override { n = 2; }
+};
+struct FacetOnly : public virtual facet::VisitorBase {
+    int n = 0;
+    void visitFacet(facet::IFacet *) override { n = 1; }
+};
+int main() {
+    toy::SubTag t("k", "l", 3);
+    facet::IFacet *f = &t;
+    Both b; f->accept(&b);
+    FacetOnly o; f->accept(&o);
+    return (b.n == 2 && o.n == 1 && f->getKey() == "k") ? 0 : 1;
+}
+""")
+        incs = ["-I" + os.path.join(d, "include") for d in (sem, facet, toy)]
+        incs += ["-I" + toy, "-I" + facet]
+        srcs = [main, os.path.join(toy, "Tag.cpp"), os.path.join(toy, "SubTag.cpp"),
+                os.path.join(toy, "Factory.cpp"),
+                os.path.join(facet, "Facet.cpp")]
+        exe = os.path.join(tmp, "a.out")
+        r = subprocess.run(["g++", "-std=c++17", "-o", exe] + incs + srcs,
+                           capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+        assert subprocess.run([exe]).returncode == 0
+        refl = os.path.join(tmp, "refl", "Reflect.cpp")
+        r = subprocess.run(["g++", "-std=c++17", "-fsyntax-only"] + incs + [refl],
+                           capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
 
 
 def test_reference_set_names_another():

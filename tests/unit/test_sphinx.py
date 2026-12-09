@@ -330,3 +330,30 @@ classes:
     assert "col int32_t The column." in text
     assert "Attributes" not in text
     assert "See also: Pos" in text
+
+
+def test_refdirs_name_a_reference_set(tmp_path):
+    # A model may name the classes of a reference set (gen-cpp's -refdir),
+    # given as "refdirs": {NS: DIR}; the set is not documented.
+    src = tmp_path / "src"
+    (src / "base").mkdir(parents=True)
+    (src / "base" / "base.yaml").write_text("classes:\n  - Thing:\n      doc: A thing.\n")
+    (src / "facet.yaml").write_text("""
+classes:
+  - Fact:
+      doc: A fact about a thing.
+      data:
+        - about:
+            type: P<base::Thing>
+            doc: The thing.
+""")
+    (src / "conf.py").write_text('''
+extensions = ["astbuilder.sphinx"]
+astbuilder_models = {"m": {"yaml": ["facet.yaml"], "refdirs": {"base": "base"}}}
+''')
+    (src / "index.rst").write_text("T\n=\n\n.. astb:model:: m\n   :no-diagram:\n")
+    r = _build(src, tmp_path / "out")
+    assert r.returncode == 0, r.stderr
+    text = _text((tmp_path / "out" / "index.html").read_text())
+    assert "about P<base:: Thing > refers to The thing." in text
+    assert "class Thing" not in text

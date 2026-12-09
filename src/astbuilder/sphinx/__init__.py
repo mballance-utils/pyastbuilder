@@ -12,6 +12,7 @@ Configuration, in conf.py::
     astbuilder_models = {
         "pss": {
             "yaml": ["../ast/*.yaml"],               # globs, relative to conf.py
+            "refdirs": {"core": "../core/ast"},      # gen-cpp's -refdir NS=DIR; not documented here
             "projections": [                          # columns of the projection table
                 {"projection": "cpp", "namespace": "pssp::ast"},
                 {"projection": "python", "module": "pssparser.ast"},
@@ -46,6 +47,7 @@ import glob
 import os
 
 from ..ast import Ast
+from ..cmds.util import parse_refdirs
 from ..linker import Linker
 from ..parser import Parser
 from ..projection import load_projection
@@ -75,6 +77,11 @@ class Model(object):
         for f in self.files:
             with open(f) as fp:
                 Parser(self.ast, f).parse(fp)
+        # Reference sets, as gen-cpp's -refdir NS=DIR: {NS: DIR}, DIR relative
+        # to conf.py. Their types may be named; they are not documented here.
+        refdirs = conf.get("refdirs") or {}
+        self.ast.refs = parse_refdirs(["%s=%s" % (ns, os.path.join(confdir, d))
+                                       for ns, d in refdirs.items()])
         Linker().link(self.ast)
 
         self.rel = Relations(self.ast, roots=conf.get("roots") or ())

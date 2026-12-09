@@ -164,6 +164,24 @@ def test_reference_super_unsupported():
             _gen_facet(tmp, facet)
 
 
+def test_reference_set_names_another():
+    # A third set naming facet's types, where facet itself names sem's
+    toy = "classes:\n- Toy:\n    data:\n    - f:\n        type: P<facet::Facet>\n        visit: false\n"
+    with tempfile.TemporaryDirectory() as tmp:
+        _gen_facet(tmp)
+        _write(os.path.join(tmp, "toy"), "t.yaml", toy)
+        out = os.path.join(tmp, "out", "toy")
+        _run(["gen-cpp",
+              "-astdir", os.path.join(tmp, "toy"),
+              "-o", out,
+              "-namespace", "svcheck::toy",
+              "-name", "toy",
+              "-refdir", "svcheck::sem=" + os.path.join(tmp, "sem"),
+              "-refdir", "svcheck::facet=" + os.path.join(tmp, "facet")])
+        ih = _read_all(out)[os.path.join("include", "svcheck", "toy", "IToy.h")]
+        assert "svcheck::facet::IFacet *getF()" in ih
+
+
 def test_unqualified_name_stays_local():
     facet = "classes:\n- Facet:\n    data:\n    - x:\n        type: P<Class>\n"
     with tempfile.TemporaryDirectory() as tmp:

@@ -49,11 +49,17 @@ def parse_refdirs(refdirs):
         for file in find_yaml_files(d):
             with open(file) as f:
                 ref = Parser(ref).parse(f)
-        Linker().link(ref)
+        refs[ns] = ref
 
+    # A reference set may itself name another one (facet::X naming sem::Y):
+    # each is linked against the others, after all are parsed, and its
+    # entities are marked as from a reference set after all are linked.
+    for ns, ref in refs.items():
+        ref.refs = {o: r for o, r in refs.items() if o != ns}
+        Linker().link(ref)
+    for ns, ref in refs.items():
         for e in ref.classes + ref.structs + ref.enums + ref.flags:
             e.ref_ns = ns
-        refs[ns] = ref
 
     return refs
 

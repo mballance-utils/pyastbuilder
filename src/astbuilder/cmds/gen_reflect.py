@@ -4,13 +4,14 @@
 import os
 
 from astbuilder.ast import Ast
-from astbuilder.cmds.util import find_yaml_files
+from astbuilder.cmds.util import find_yaml_files, check_no_refdir
 from astbuilder.gen_reflect import GenReflect
 from astbuilder.linker import Linker
 from astbuilder.parser import Parser
 
 
 def gen(args):
+    check_no_refdir(args, "gen-reflect")
     yaml_files = []
     for d in args.astdir:
         yaml_files.extend(find_yaml_files(d))

@@ -9,11 +9,12 @@ from astbuilder.linker import Linker
 from astbuilder.parser import Parser
 import os
 
-from astbuilder.cmds.util import find_yaml_files
+from astbuilder.cmds.util import find_yaml_files, check_no_refdir
 from astbuilder.pyext_gen import PyExtGen
 
 
 def gen(args):
+    check_no_refdir(args, "gen-pyext")
     # Find the AST source files
     yaml_files = []    
     for d in args.astdir:

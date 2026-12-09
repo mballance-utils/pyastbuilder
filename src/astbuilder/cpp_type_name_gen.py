@@ -6,6 +6,7 @@ from astbuilder.type_pointer import PointerKind
 from astbuilder.type_scalar import TypeScalar, TypeKind
 
 from .type_pointer import TypePointer
+from .type_userdef import TypeUserDef
 from .visitor import Visitor
 
 
@@ -64,6 +65,12 @@ class CppTypeNameGen(Visitor):
             self.out += CppTypeNameGen().gen(t)            
         
     def visitTypePointer(self, t : TypePointer):
+        if (self.depth == 0 and self.compressed and t.pt == PointerKind.Shared
+                and CppTypeNameGen.is_ref_type(t.t)):
+            # A reference set's header declares <I>NameUP, but no <I>NameSP
+            # (each dependent declares that for itself, in its own namespace)
+            self.out += "std::shared_ptr<" + CppTypeNameGen.userdef_name(t.t) + ">"
+            return
         if self.depth == 0:
             self.depth += 1
             if not self.compressed:
@@ -121,14 +128,31 @@ class CppTypeNameGen(Visitor):
     def visitTypeUserDef(self, t):
         if self.is_const:
             self.out += "const "
-        # TODO: do we know if this is a class or an enum?
-        if not isinstance(t.target, (AstEnum,AstFlags,AstStruct)):
-            self.out += "I" + t.name
-        else:
-            self.out += t.name
+        self.out += CppTypeNameGen.userdef_name(t)
         if self.is_ptr:
             self.out += " *"
         if self.is_ref:
             self.out += " &"
-        
-        
+
+    @staticmethod
+    def is_ref_type(t):
+        """Whether `t` is a user-defined type from a reference set (-refdir)"""
+        return (isinstance(t, TypeUserDef) and t.target is not None
+                and t.target.ref_ns is not None)
+
+    @staticmethod
+    def userdef_name(t):
+        """
+        C++ name of user-defined type `t`: I<Name> for a class, <Name> for a
+        struct/enum/flags. A reference-set type is qualified with its
+        namespace (svcheck::sem::IClass); a local one is not.
+        """
+        # TODO: do we know if this is a class or an enum?
+        if not isinstance(t.target, (AstEnum,AstFlags,AstStruct)):
+            name = "I" + t.target.name if t.target is not None else "I" + t.name
+        else:
+            name = t.target.name
+        if t.target is not None and t.target.ref_ns is not None:
+            name = t.target.ref_ns + "::" + name
+        return name
+

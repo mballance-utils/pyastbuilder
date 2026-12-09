@@ -45,6 +45,10 @@ class GenCPP(Visitor):
         pass
     
     def generate(self, ast):
+        # Reject what a reference set (-refdir) cannot be used for, before
+        # writing anything
+        GenCPP.check_refs(ast)
+
         # Collect the set of enumerated-type names
         for e in ast.enums:
             self.enum_t.add(e.name)
@@ -291,7 +295,10 @@ class GenCPP(Visitor):
             out_h.println()
             out_inc_h.println()
         for key,d in c.deps.items():
-            if isinstance(d.target, (AstEnum,AstFlags,AstStruct)):
+            if d.target.ref_ns is not None:
+                # A reference set's type: its own header, in its own namespace
+                out_icls.println("#include \"%s\"" % GenCPP.ref_incpath(d.target))
+            elif isinstance(d.target, (AstEnum,AstFlags,AstStruct)):
                 out_icls.println("#include \"%s\"" % CppGenNS.incpath(self.namespace, "%s.h"%key))
 #                out_h.println("#include \"%s\"" % CppGenNS.incpath(self.namespace, "%s.h"%key))
 
@@ -300,7 +307,10 @@ class GenCPP(Visitor):
 
         # Handle dependencies
         for key,d in c.deps.items():
-            if isinstance(d.target, AstClass):
+            if d.target.ref_ns is not None:
+                # Declared by the reference set's header, included above
+                pass
+            elif isinstance(d.target, AstClass):
                 out_cls.println("class I" + key + ";")
                 out_icls.println("class I" + key + ";")
 #                out_cls.println("typedef std::unique_ptr<I" + key + "> I" + key + "UP;")
@@ -400,7 +410,7 @@ class GenCPP(Visitor):
         # Include files needed for circular dependencies
         for key,d in c.deps.items():
             # Other types (eg enums) will have already been included
-            if isinstance(d.target, AstClass):
+            if isinstance(d.target, AstClass) and d.target.ref_ns is None:
                 out_cpp.println("#include \"" + key + ".h\"")
                 
         out_cpp.println()
@@ -479,6 +489,40 @@ class GenCPP(Visitor):
                 
         pass
         
+    @staticmethod
+    def ref_incpath(target):
+        """
+        Include path of the header the reference set's generation wrote for
+        `target`: I<Name>.h for a class, <Name>.h for a struct/enum/flags.
+        """
+        if isinstance(target, AstClass):
+            return CppGenNS.incpath(target.ref_ns, "I%s.h" % target.name)
+        else:
+            return CppGenNS.incpath(target.ref_ns, "%s.h" % target.name)
+
+    @staticmethod
+    def check_refs(ast):
+        """
+        A reference-set class can be pointed to, but not owned through a
+        visited field: the local visitor cannot dispatch the reference set's
+        classes, so it could not descend into the child.
+        """
+        for c in ast.classes:
+            for d in c.data:
+                if not d.visit:
+                    continue
+                t = d.t
+                if isinstance(t, TypeList):
+                    # The visitor walks lists, but not maps
+                    t = t.t
+                if (isinstance(t, TypePointer)
+                        and t.pt in (PointerKind.Unique, PointerKind.Shared)
+                        and CppTypeNameGen.is_ref_type(t.t)):
+                    raise Exception(
+                        "%s.%s: an owned child from a reference set is not supported "
+                        "(%s); mark the field visit: false" % (
+                            c.name, d.name, t.t.name))
+
     @staticmethod
     def member_init(f):
         """
@@ -799,7 +843,9 @@ class GenCPP(Visitor):
         h.println()
 
         for key,d in s.deps.items():
-            if isinstance(d.target, (AstEnum,AstFlags,AstStruct)):
+            if d.target.ref_ns is not None:
+                h.println("#include \"%s\"" % GenCPP.ref_incpath(d.target))
+            elif isinstance(d.target, (AstEnum,AstFlags,AstStruct)):
                 h.println("#include \"%s\"" % CppGenNS.incpath(self.namespace, "%s.h"%key))
         h.println()
 

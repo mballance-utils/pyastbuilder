@@ -70,21 +70,63 @@ class Linker(Visitor):
         # AttributeError far from the cause.  The guard belongs to `deps`,
         # which exists to emit each include once -- it was never about the
         # target.
-        if t.name in self.ast.class_m.keys():
-            target = self.ast.class_m[t.name]
-        elif t.name in self.ast.struct_m.keys():
-            target = self.ast.struct_m[t.name]
-        elif t.name in self.ast.enum_m.keys():
-            target = self.ast.enum_m[t.name]
-        elif t.name in self.ast.flags_m.keys():
-            target = self.ast.flags_m[t.name]
+        if "::" in t.name:
+            target = self.resolve_ref(t.name)
         else:
-            # TODO: add external classes later
-            raise Exception("user-defined type " + t.name + " is not declared")
+            target = Linker.find_type(self.ast, t.name)
+            if target is None:
+                raise Exception("user-defined type " + t.name + " is not declared")
+
+        if target.ref_ns is not None and t is self.active_class.super:
+            raise Exception(
+                "class %s: a super class from a reference set (%s) is not supported" % (
+                    self.active_class.name, t.name))
 
         t.target = target
 
         if not t.name in self.active_class.deps.keys():
             self.active_class.deps[t.name] = AstRef(target)
-    
+
+    @staticmethod
+    def find_type(ast, name):
+        """The class, struct, enum or flags `name` declared in `ast`, or None"""
+        for m in (ast.class_m, ast.struct_m, ast.enum_m, ast.flags_m):
+            if name in m.keys():
+                return m[name]
+        return None
+
+    def resolve_ref(self, name):
+        """
+        Resolves a qualified name against the reference sets (-refdir).
+
+        The prefix is either the reference set's full C++ namespace
+        (svcheck::sem::Class) or its last component (sem::Class).
+        """
+        prefix = name[:name.rfind("::")]
+        base = name[name.rfind("::")+2:]
+
+        ref = None
+        ref_ns = None
+        if prefix in self.ast.refs.keys():
+            ref_ns = prefix
+            ref = self.ast.refs[prefix]
+        else:
+            for ns,r in self.ast.refs.items():
+                if ns.split("::")[-1] == prefix:
+                    ref_ns = ns
+                    ref = r
+                    break
+
+        if ref is None:
+            raise Exception(
+                "user-defined type %s: no reference set (-refdir) for namespace %s" % (
+                    name, prefix))
+
+        target = Linker.find_type(ref, base)
+        if target is None:
+            raise Exception(
+                "user-defined type %s is not declared in reference set %s" % (
+                    name, ref_ns))
+        return target
+
         

@@ -33,6 +33,10 @@ def getparser():
     gen_cpp_cmd.add_argument("-license")
     gen_cpp_cmd.add_argument("-namespace")
     gen_cpp_cmd.add_argument("-name")
+    gen_cpp_cmd.add_argument("-refdir", action="append", metavar="NS=DIR",
+        help="Names the types of another AST set, generated separately in C++ "
+             "namespace NS from the YAML in DIR, as <last NS component>::Name "
+             "(e.g. sem::Class). Repeatable.")
     
     gen_py_ext = subparsers.add_parser("gen-pyext",
         help="Generates infrastructure for a Python extension")
@@ -43,6 +47,8 @@ def getparser():
     gen_py_ext.add_argument("-namespace")
     gen_py_ext.add_argument("-name")
     gen_py_ext.add_argument("-package")
+    gen_py_ext.add_argument("-refdir", action="append", metavar="NS=DIR",
+        help="Not supported by gen-pyext yet")
     gen_py_ext.add_argument("-libname",
         help="The shared library that exports <name>_getFactory, without "
              "prefix or suffix (default: -name)")
@@ -94,6 +100,8 @@ def getparser():
         help="Directory to write Reflect.{h,cpp} into")
     gen_reflect_cmd.add_argument("-namespace", required=True,
         help="C++ namespace of the generated AST (the tables go in <ns>::reflect)")
+    gen_reflect_cmd.add_argument("-refdir", action="append", metavar="NS=DIR",
+        help="Not supported by gen-reflect yet")
     gen_reflect_cmd.add_argument("-license")
 
     relations_cmd = subparsers.add_parser("relations",

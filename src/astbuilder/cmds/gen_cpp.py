@@ -9,7 +9,7 @@ from astbuilder.linker import Linker
 from astbuilder.parser import Parser
 import os
 
-from astbuilder.cmds.util import find_yaml_files
+from astbuilder.cmds.util import find_yaml_files, parse_refdirs
 
 
 def gen(args):
@@ -19,6 +19,8 @@ def gen(args):
         yaml_files.extend(find_yaml_files(d))
 
     ast = Ast()        
+    # Reference sets: named by this set's types, generated elsewhere
+    ast.refs = parse_refdirs(getattr(args, "refdir", None))
     for file in yaml_files:
         with open(file) as f:
             ast = Parser(ast).parse(f)

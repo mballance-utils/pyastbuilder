@@ -134,12 +134,23 @@ class GenCppVisitor(Visitor):
                 out_h_c.content()
             )
             
+    @staticmethod
+    def is_ref_field(d):
+        """Whether field `d` points to (a list of) reference-set classes"""
+        t = d.t
+        if isinstance(t, TypeList):
+            t = t.t
+        return isinstance(t, TypePointer) and CppTypeNameGen.is_ref_type(t.t)
+
     def gen_class_visitor(self, out_cpp, c):
         
         if c.super is not None:
             out_cpp.println("visit" + c.super.target.name + "(i);")
         for d in c.data:
             if not d.visit:
+                continue
+            if GenCppVisitor.is_ref_field(d):
+                # A reference set's class: not dispatchable by this visitor
                 continue
             name = naming.cap(d.name)
             if isinstance(d.t, TypeList):

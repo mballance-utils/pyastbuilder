@@ -15,6 +15,9 @@ class Ast(object):
         self.enum_m = {}
         self.flags = []
         self.flags_m = {}
+        # Reference sets (-refdir): C++ namespace -> linked Ast. Their types
+        # may be named (qualified) but are never generated.
+        self.refs = {}
         
     def addClass(self, c):
         if c.name in self.class_m.keys():

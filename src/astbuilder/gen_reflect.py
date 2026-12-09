@@ -438,6 +438,10 @@ extern const uint16_t  numStructs;
             out.println("Node classify(I%s *n);" % c.name)
             out.println("/** The inverse of classify(): the node as an I%s, or null if it is not one. */" % c.name)
             out.println("I%s *as%s(const Node &n);" % (c.name, c.name))
+        for ns, r in self._ref_roots():
+            out.println("/** A %s::I%s of this set's kinds; kind 0 for the reference set's own. */" % (ns, r.name))
+            out.println("Node classify(%s::I%s *n);" % (ns, r.name))
+            out.println("%s::I%s *as%s(const Node &n);" % (ns, r.name, r.name))
         out.println()
         self._ns_leave(out)
         self._write("Reflect.h", out)
@@ -512,6 +516,32 @@ extern const uint16_t  numStructs;
             out.dec_indent()
             out.println("}")
             out.println()
+        for ns, r in self._ref_roots():
+            out.println("Node classify(%s::I%s *n) {" % (ns, r.name))
+            out.inc_indent()
+            out.println("RefClassifier_%s v;" % ns)
+            out.println("if (n) {")
+            out.inc_indent()
+            out.println("n->accept(&v);")
+            out.dec_indent()
+            out.println("}")
+            out.println("return v.node;")
+            out.dec_indent()
+            out.println("}")
+            out.println()
+            out.println("%s::I%s *as%s(const Node &n) {" % (ns, r.name, r.name))
+            out.inc_indent()
+            out.println("switch (n.kind) {")
+            for c in self.ast.classes:
+                b = self._ref_base(c)
+                if b is not None and b.ref_ns == ns and self._root(b) is r:
+                    out.println("case %d: return static_cast<%s::I%s *>(static_cast<I%s *>(n.ptr));" % (
+                        self.cid[c.name], ns, r.name, c.name))
+            out.println("default: return nullptr;")
+            out.println("}")
+            out.dec_indent()
+            out.println("}")
+            out.println()
         self._ns_leave(out)
         self._write("Reflect.cpp", out)
 
@@ -527,6 +557,28 @@ extern const uint16_t  numStructs;
         out.dec_indent()
         out.println("};")
         out.println()
+        for ns in sorted(set(ns for ns, _ in self._ref_roots())):
+            out.println("// Classifies a %s node: this set's kinds as Classifier does, the" % ns)
+            out.println("// reference set's own (whose accept() calls these) as kind 0.")
+            out.println("class RefClassifier_%s : public Classifier, public virtual %s::IVisitor {" % (ns, ns))
+            out.println("public:")
+            out.inc_indent()
+            for name in self.refids[ns][0]:
+                out.println("void visit%s(%s::I%s *) override { }" % (name, ns, name))
+            out.dec_indent()
+            out.println("};")
+            out.println()
+
+    def _ref_roots(self):
+        """[(ns, root)]: the roots of the reference-set classes this set's classes derive from."""
+        ret = []
+        for c in self.ast.classes:
+            sup = c.super.target if c.super is not None else None
+            if sup is not None and sup.ref_ns is not None:
+                r = self._root(sup)
+                if not any(x is r for _, x in ret):
+                    ret.append((sup.ref_ns, r))
+        return ret
 
     @staticmethod
     def _ref_base(c):
